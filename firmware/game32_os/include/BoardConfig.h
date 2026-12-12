@@ -6,7 +6,6 @@
 
 // --- Feature Flags ---
 #define GAME32_HAS_SD_CARD true
-#define GAME32_HAS_WIFI true
 #define GAME32_HAS_AUDIO true
 #define GAME32_DISPLAY_WIDTH 128
 #define GAME32_DISPLAY_HEIGHT 64

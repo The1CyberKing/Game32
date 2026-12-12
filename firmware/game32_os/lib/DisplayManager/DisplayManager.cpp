@@ -193,11 +193,6 @@ void DisplayManager::drawString(int16_t x, int16_t y, const char* str, uint8_t c
     }
 }
 
-void DisplayManager::drawText(int16_t x, int16_t y, const char* str, uint8_t color,
-                              uint8_t bg_color) {
-    drawString(x, y, str, color, bg_color);
-}
-
 void DisplayManager::fillRect(int16_t x, int16_t y, int16_t w, int16_t h, uint8_t color) {
     for (int16_t i = x; i < x + w; i++) {
         for (int16_t j = y; j < y + h; j++) {

@@ -39,7 +39,7 @@ void core1_graphics_engine_task(void* pvParameters) {
 
     StateManager::getInstance().changeState(&StartupState::getInstance());
 
-    // FIX: Deterministic frame pacing
+    // Deterministic 30 FPS frame pacing
     TickType_t lastWakeTime = xTaskGetTickCount();
     const TickType_t frameDelay = pdMS_TO_TICKS(33);
 
@@ -61,7 +61,7 @@ void core1_graphics_engine_task(void* pvParameters) {
 extern "C" void app_main(void) {
     ESP_LOGI(TAG, "Initializing Game32 Kernel...");
 
-    // FIX: Hardware Mutex MUST be created before any tasks start using the bus
+    // Create hardware bus mutex before spawning tasks
     g_i2cMutex = xSemaphoreCreateMutex();
     if (g_i2cMutex == NULL) {
         ESP_LOGE(TAG, "FATAL: Failed to create I2C Mutex.");

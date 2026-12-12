@@ -1,8 +1,10 @@
 #include "Arduboy2ESP.h"
-#include "../StateMachine/States/OverlayState.h"
+#include "OverlayState.h"
 #include "EEPROM.h"
 #include "PowerManager.h"
 #include "esp_log.h"
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
 #include <algorithm>
 
 #ifndef GAME_NAME
@@ -322,50 +324,119 @@ void Arduboy2ESP::initRandomSeed() {
     randomSeed(esp_timer_get_time());
 }
 
-ArduboyTones::ArduboyTones(bool (*outEn)()) {}
+namespace {
+
+bool (*s_tonesOutputEnabled)() = nullptr;
+TaskHandle_t s_tonesTaskHandle = nullptr;
+const uint16_t* volatile s_tonesStart = nullptr;
+const uint16_t* volatile s_tonesIndex = nullptr;
+uint16_t s_toneSequence[7];
+volatile bool s_tonesInProgmem = false;
+volatile bool s_tonesPlaying = false;
+
+void tonesTask(void* pvParameters) {
+    (void)pvParameters;
+    while (true) {
+        if (s_tonesPlaying && s_tonesIndex != nullptr) {
+            const uint16_t* cursor = s_tonesIndex;
+            uint16_t freq = s_tonesInProgmem ? pgm_read_word(cursor) : *cursor;
+            if (freq == TONES_END) {
+                s_tonesPlaying = false;
+                AudioEngine::getInstance().stopTone();
+            } else if (freq == TONES_REPEAT) {
+                s_tonesIndex = s_tonesStart;
+                vTaskDelay(pdMS_TO_TICKS(1));
+                continue;
+            } else {
+                cursor++;
+                uint16_t dur = s_tonesInProgmem ? pgm_read_word(cursor) : *cursor;
+                cursor++;
+                s_tonesIndex = cursor;
+
+                if (freq == 0 || (s_tonesOutputEnabled && !s_tonesOutputEnabled())) {
+                    AudioEngine::getInstance().stopTone();
+                } else {
+                    freq = static_cast<uint16_t>(freq & ~TONE_HIGH_VOLUME);
+                    AudioEngine::getInstance().playTone(freq, 0);
+                }
+
+                vTaskDelay(pdMS_TO_TICKS(dur));
+                continue;
+            }
+        }
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
+}
+
+void prepareToneSequence() {
+    AudioEngine::getInstance().init();
+    if (s_tonesTaskHandle == nullptr) {
+        xTaskCreate(tonesTask, "ArduboyTones", 2048, nullptr, 1, &s_tonesTaskHandle);
+    }
+    if (s_tonesPlaying) {
+        s_tonesPlaying = false;
+        vTaskDelay(pdMS_TO_TICKS(15));
+    }
+}
+
+void activateToneSequence(const uint16_t* seq, bool inProgmem) {
+    s_tonesInProgmem = inProgmem;
+    s_tonesStart = seq;
+    s_tonesIndex = seq;
+    s_tonesPlaying = true;
+}
+
+} // namespace
+
+ArduboyTones::ArduboyTones(bool (*outEn)()) {
+    s_tonesOutputEnabled = outEn;
+}
 void ArduboyTones::tone(uint16_t freq, uint16_t dur) {
-    m_freq1 = freq;
-    m_dur1 = dur;
-    m_freq2 = 0;
-    m_dur2 = 0;
-    m_startMs = millis();
-    AudioEngine::getInstance().playTone(freq, 0);
+    prepareToneSequence();
+    s_toneSequence[0] = freq;
+    s_toneSequence[1] = dur;
+    s_toneSequence[2] = TONES_END;
+    activateToneSequence(s_toneSequence, false);
 }
 void ArduboyTones::tone(uint16_t freq1, uint16_t dur1, uint16_t freq2, uint16_t dur2) {
-    m_freq1 = freq1;
-    m_dur1 = dur1;
-    m_freq2 = freq2;
-    m_dur2 = dur2;
-    m_startMs = millis();
-    AudioEngine::getInstance().playTone(freq1, freq2);
+    prepareToneSequence();
+    s_toneSequence[0] = freq1;
+    s_toneSequence[1] = dur1;
+    s_toneSequence[2] = freq2;
+    s_toneSequence[3] = dur2;
+    s_toneSequence[4] = TONES_END;
+    activateToneSequence(s_toneSequence, false);
 }
 void ArduboyTones::tone(uint16_t freq1, uint16_t dur1, uint16_t freq2, uint16_t dur2,
                         uint16_t freq3, uint16_t dur3) {
-    tone(freq1, dur1, freq2, dur2);
+    prepareToneSequence();
+    s_toneSequence[0] = freq1;
+    s_toneSequence[1] = dur1;
+    s_toneSequence[2] = freq2;
+    s_toneSequence[3] = dur2;
+    s_toneSequence[4] = freq3;
+    s_toneSequence[5] = dur3;
+    s_toneSequence[6] = TONES_END;
+    activateToneSequence(s_toneSequence, false);
 }
-void ArduboyTones::tones(const uint16_t* tones) {}
-void ArduboyTones::tonesInRAM(uint16_t* tones) {}
+void ArduboyTones::tones(const uint16_t* tones) {
+    s_tonesPlaying = false;
+    prepareToneSequence();
+    activateToneSequence(tones, true);
+}
+void ArduboyTones::tonesInRAM(uint16_t* tones) {
+    s_tonesPlaying = false;
+    prepareToneSequence();
+    activateToneSequence(tones, false);
+}
 void ArduboyTones::noTone() {
-    m_freq1 = 0;
-    m_freq2 = 0;
+    s_tonesPlaying = false;
     AudioEngine::getInstance().stopTone();
 }
 bool ArduboyTones::playing() {
-    return m_freq1 > 0 || m_freq2 > 0;
+    return s_tonesPlaying;
 }
 void ArduboyTones::update() {
-    if (m_freq1 > 0 && millis() - m_startMs >= m_dur1) {
-        if (m_freq2 > 0) {
-            m_freq1 = m_freq2;
-            m_dur1 = m_dur2;
-            m_freq2 = 0;
-            m_dur2 = 0;
-            m_startMs = millis();
-            AudioEngine::getInstance().playTone(m_freq1, 0);
-        } else {
-            noTone();
-        }
-    }
     AudioEngine::getInstance().update();
 }
 

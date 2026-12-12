@@ -122,11 +122,18 @@ constexpr int HEIGHT = 64;
 #define BLACK 0
 #define WHITE 1
 #define INVERT 2
+#define CLEAR_BUFFER true
 
 // --- Arduboy LEDs ---
 #define RED_LED 10
 #define GREEN_LED 11
 #define BLUE_LED 9
+#ifndef RGB_ON
+#define RGB_ON 0
+#endif
+#ifndef RGB_OFF
+#define RGB_OFF 1
+#endif
 
 // --- Arduboy Button Bitmasks ---
 #define UP_BUTTON 0x08
@@ -148,6 +155,15 @@ extern volatile uint16_t TCCR4A, TCCR4B, OCR4A, OCR4C;
 #define TIMER1_COMPA_vect 1
 #ifndef ISR
 #define ISR(vect) extern "C" void dummy_isr_##vect()
+#endif
+
+#ifndef TONE_HIGH_VOLUME
+#define TONE_HIGH_VOLUME 0x8000
+#endif
+#ifndef VOLUME_IN_TONE
+#define VOLUME_IN_TONE 0
+#define VOLUME_ALWAYS_NORMAL 1
+#define VOLUME_ALWAYS_HIGH 2
 #endif
 
 // --- Arduboy Audio Control ---
@@ -176,18 +192,12 @@ public:
     void tones(const uint16_t* tones);
     void tonesInRAM(uint16_t* tones);
     void noTone();
+    void volumeMode(uint8_t mode) { (void)mode; }
     bool playing();
     void update();
     void initChannel(uint8_t channel) {}
     void playScore(const uint8_t* score) {}
     void stopScore() {}
-
-private:
-    uint16_t m_freq1{0}, m_dur1{0};
-    uint16_t m_freq2{0}, m_dur2{0};
-    uint16_t m_freq3{0}, m_dur3{0};
-    uint32_t m_startMs{0};
-    int m_step{0};
 };
 
 class BeepPin1 {
@@ -231,14 +241,41 @@ public:
     void boot() { begin(); }
     void flashlight() {}
     void systemButtons() {}
-    void setRGBled(uint8_t red, uint8_t green, uint8_t blue) {}
-    void setRGBled(uint8_t red, uint8_t green, uint8_t blue, uint8_t pwm) {}
+    void setRGBled(uint8_t red, uint8_t green, uint8_t blue) {
+        (void)red;
+        (void)green;
+        (void)blue;
+    }
+    void setRGBled(uint8_t red, uint8_t green, uint8_t blue, uint8_t pwm) {
+        (void)red;
+        (void)green;
+        (void)blue;
+        (void)pwm;
+    }
+    void setRGBled(uint8_t color, uint8_t val) {
+        (void)color;
+        (void)val;
+    }
+    void freeRGBled() {}
+    void digitalWriteRGB(uint8_t red, uint8_t green, uint8_t blue) {
+        (void)red;
+        (void)green;
+        (void)blue;
+    }
+    void digitalWriteRGB(uint8_t color, uint8_t val) {
+        (void)color;
+        (void)val;
+    }
 
     static void setGameName(const char* name);
     static const char* getGameName();
 
     // Display & Frame Pacing
     void clear();
+    void blank() {
+        clear();
+        display();
+    }
     void display();
     void display(bool clear);
     void syncAudioTimers();

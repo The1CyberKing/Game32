@@ -88,31 +88,6 @@ void SDManager::createDefaultDirectories() {
     }
 }
 
-std::vector<std::string> SDManager::getGamesList() {
-    std::vector<std::string> games;
-    DIR* dir = opendir("/sd/games/arduboy");
-
-    if (!dir) {
-        ESP_LOGE(TAG, "Failed to open /sd/games/arduboy directory");
-        return games; // Return empty vector so the UI doesn't crash
-    }
-
-    struct dirent* entry;
-    // Read the folder item by item
-    while ((entry = readdir(dir)) != NULL) {
-        if (entry->d_type == DT_REG) { // If it's a regular file (not a folder)
-            std::string filename = entry->d_name;
-
-            // Basic verification to only grab .hex files
-            if (filename.length() >= 4 && filename.substr(filename.length() - 4) == ".hex") {
-                games.push_back(filename);
-            }
-        }
-    }
-    closedir(dir);
-    return games;
-}
-
 std::vector<std::string> SDManager::getFilesInDirectory(std::string path) {
     std::vector<std::string> files;
     DIR* dir = opendir(path.c_str());

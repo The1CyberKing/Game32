@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
+import argparse
 import os
+import re
 import shutil
 import subprocess
 import sys
-import re
 from pathlib import Path
 
 # Force line-buffered output even when piped (e.g. `./batch_compile.py | tee log.txt`).
@@ -12,27 +13,33 @@ sys.stdout.reconfigure(line_buffering=True)
 # ==========================================
 # CONFIGURATION
 # ==========================================
-# 1. The root of your Game32 ESP32 firmware project
 REPO_ROOT_DIR = Path(__file__).resolve().parent.parent
 GAME32_ROOT_DIR = REPO_ROOT_DIR / "firmware" / "game32_os"
-
-# We derive the lib and include folders from the root
 GAME32_LIB_DIR = GAME32_ROOT_DIR / "lib"
 GAME32_INCLUDE_DIR = GAME32_ROOT_DIR / "include"
 
-# 2. The folder containing the 150+ raw Arduboy game folders
-GAMES_DIR = Path("projects").resolve()
+SOURCE_EXTENSIONS = {".ino", ".cpp", ".cc", ".c", ".h", ".hpp", ".bin", ".s", ".S"}
 
-# 3. Where the script will spit out the finished .bin files
-OUTPUT_DIR = Path("compiled_games").resolve()
+BUNDLED_ARDUBOY_FILES = {
+    "arduboy.cpp",
+    "arduboy.h",
+    "arduboy2.cpp",
+    "arduboy2.h",
+    "arduboy2core.cpp",
+    "arduboy2core.h",
+    "arduboy2audio.cpp",
+    "arduboy2audio.h",
+    "arduboytones.cpp",
+    "arduboytones.h",
+    "arduboyplaytune.cpp",
+    "arduboyplaytune.h",
+    "abprinter.cpp",
+    "abprinter.h",
+    "myarduboyplaytune.cpp",
+}
 
-# 4. The temporary directory for PlatformIO
-WORKSPACE = Path("batch_workspace").resolve()
-SRC_DIR = WORKSPACE / "src"
 
-SOURCE_EXTENSIONS = {".ino", ".cpp", ".cc", ".c", ".h", ".hpp"}
-
-def find_game_units(games_dir):
+def find_game_units(games_dir: Path):
     units = []
     for entry in sorted(games_dir.iterdir()):
         if not entry.is_dir():
@@ -44,36 +51,38 @@ def find_game_units(games_dir):
             if d.is_dir() and any(f.suffix.lower() == ".ino" for f in d.glob("*"))
         ]
 
-        if not has_own_ino and len(sub_games) >= 2:
-            print(f"[i] '{entry.name}' looks like a collection of {len(sub_games)} games.")
-            for sub in sub_games:
-                units.append((f"{entry.name}__{sub.name}", sub))
+        if not has_own_ino:
+            if len(sub_games) >= 2:
+                print(f"[i] '{entry.name}' looks like a collection of {len(sub_games)} games.")
+                for sub in sub_games:
+                    units.append((f"{entry.name}__{sub.name}", sub))
+            elif len(sub_games) == 1:
+                units.append((entry.name, sub_games[0]))
+            else:
+                units.append((entry.name, entry))
         else:
             units.append((entry.name, entry))
     return units
 
 
-def setup_workspace():
-    if WORKSPACE.exists():
-        shutil.rmtree(WORKSPACE)
-    WORKSPACE.mkdir()
-    SRC_DIR.mkdir()
-    OUTPUT_DIR.mkdir(exist_ok=True)
-    print(f"[*] Workspace initialized at {WORKSPACE}")
+def setup_workspace(workspace: Path, output_dir: Path):
+    src_dir = workspace / "src"
+    workspace.mkdir(parents=True, exist_ok=True)
+    if src_dir.exists():
+        shutil.rmtree(src_dir, ignore_errors=True)
+    src_dir.mkdir(parents=True, exist_ok=True)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    create_pio_ini(workspace)
+    print(f"[*] Workspace initialized at {workspace}")
 
 
-def create_pio_ini(game_name, has_eeprom=False):
-    safe_name = game_name.replace(" ", "_").replace("'", "").replace('"', '')
+def create_pio_ini(workspace: Path, game_name: str = "default"):
+    safe_name = re.sub(r"[^A-Za-z0-9._-]", "_", game_name)
 
     # Disable ESP-IDF -Werror defaults so legacy Arduino game code compiles cleanly
-    with open(WORKSPACE / "sdkconfig.defaults", "w") as f:
+    with open(workspace / "sdkconfig.defaults", "w", encoding="utf-8") as f:
         f.write("CONFIG_COMPILER_WARN_ERROR=n\nCONFIG_COMPILER_DISABLE_DEFAULT_ERRORS=y\n")
 
-    extra_flags = ""
-    if has_eeprom:
-        extra_flags += "    -DHAS_EEPROM_STUBS\n"
-
-    # Explicitly pass all HAL/engine include dirs to bypass PlatformIO LDF guesswork
     ini_content = f"""[platformio]
 src_dir = src
 
@@ -85,146 +94,260 @@ board_build.flash_mode = dout
 board_build.flash_size = 2MB
 board_upload.flash_size = 2MB
 lib_extra_dirs = {GAME32_LIB_DIR}
+lib_deps =
+lib_ignore =
+    Arduboy2-upstream
+    ArduboyTones-upstream
+    ArduboyPlaytune-upstream
+    StateMachine
+    BatteryManager
+    SDManager
 lib_ldf_mode = deep+
 board_build.f_cpu = 240000000L
 build_src_filter = +<*> -<**/*.c>
 build_flags =
     -O3
     -w
-{extra_flags}    -D PROGMEM=
+    -fpermissive
+    -Wno-error
+    -DHAS_EEPROM_STUBS
+    -D PROGMEM=
     -D pgm_read_word_near=pgm_read_word
     -D pgm_read_byte_near=pgm_read_byte
+    -D pgm_read_ptr_near=pgm_read_ptr
     -I "{GAME32_INCLUDE_DIR}"
     -I "{GAME32_LIB_DIR}/NativeEngine"
     -I "{GAME32_LIB_DIR}/DisplayManager"
     -I "{GAME32_LIB_DIR}/InputManager"
     -I "{GAME32_LIB_DIR}/AudioEngine"
-    -I "{GAME32_LIB_DIR}/BatteryManager"
     -I "{GAME32_LIB_DIR}/PowerManager"
-    -I "{GAME32_LIB_DIR}/SDManager"
-    -I "{GAME32_LIB_DIR}/StateMachine"
     -D GAME_NAME=\\"{safe_name}\\"
 """
-    with open(WORKSPACE / "platformio.ini", "w") as f:
+    with open(workspace / "platformio.ini", "w", encoding="utf-8") as f:
         f.write(ini_content)
 
 
-def compile_game(game_name, game_path):
-    print(f"\n{'='*50}")
+def patch_source_content(content: str, has_custom_point: bool) -> str:
+    # Patch 1: Replace Arduino binary macros (B010) with standard C++14 binary literals (0b010)
+    content = re.sub(r"\bB([01]{2,8})\b", r"0b\1", content)
+
+    # Patch 2: Strip out 16-bit pointer truncations in pgm_read_* on 32-bit ESP32
+    content = re.sub(r"pgm_read_(word|byte|ptr|dword|float)\s*\(\s*\(uint16_t\)\s*&?", r"pgm_read_\1(&", content)
+    content = re.sub(r"pgm_read_(word|byte|ptr|dword|float)\s*\(\s*\(uint16_t\)\s*", r"pgm_read_\1(", content)
+
+    # Patch 2a: Convert pgm_read_word to pgm_read_ptr when reading pointers from PROGMEM arrays
+    content = re.sub(r"(pgm_read_[a-zA-Z0-9_]+)\s*\(\s*pgm_read_word(?:_near|_far)?\s*\(", r"\1(pgm_read_ptr(", content)
+    content = re.sub(r"\(\s*(?:const\s+)?uint8_t\s*\*\s*\)\s*pgm_read_word(?:_near|_far)?\s*\(", r"(const uint8_t*)pgm_read_ptr(", content)
+
+    # Patch 2b: Catch common Arduboy sprite array pointer reads passed directly as arguments
+    content = re.sub(
+        r"pgm_read_word(?:_near|_far)?\s*\(\s*(&?\s*[a-zA-Z0-9_]*(?:bitmap|image|sprite|mask)[a-zA-Z0-9_]*(?:\s*\[[^\]]*\])?)\s*\)",
+        r"pgm_read_ptr(\1)",
+        content,
+        flags=re.IGNORECASE,
+    )
+
+    # Patch 2c: Fix pgm_read_word used to read 4-byte pointer-array elements
+    content = re.sub(
+        r"\(\s*((?:const\s+)?(?:uint8_t|uint16_t|int8_t|byte))\s*\*+\s*\)\s*pgm_read_word\s*\(",
+        r"(\1*)(uintptr_t)pgm_read_ptr(",
+        content,
+    )
+    content = re.sub(
+        r"\(\s*((?:const\s+)?(?:uint8_t|uint16_t|int8_t|byte))\s*\*\*\s*\)\s*pgm_read_word\s*\(",
+        r"(\1**)(uintptr_t)pgm_read_ptr(",
+        content,
+    )
+
+    # Patch 2d: Fix double-pointer pgm_read_ptr casts
+    content = re.sub(r"(uint8_t\s*\*\*\s*\w+\s*=\s*)\(uint8_t\s*\*\)", r"\1(uint8_t**)", content)
+
+    # Patch 2e: Fix pgm_read_word cast to function-pointer types
+    content = re.sub(r"\(\s*([\w]+\s*::\s*[\w]+Ptr)\s*\)\s*pgm_read_word\s*\(", r"(\1)(uintptr_t)pgm_read_ptr(", content)
+    content = re.sub(r"\(\s*([\w\s\*]+\(\s*\*\s*\)\s*\([^)]*\))\s*\)\s*pgm_read_word\s*\(", r"(\1)(uintptr_t)pgm_read_ptr(", content)
+
+    # Patch 3: MyArduboy wrapper compatibility
+    content = re.sub(r"^[ \t]*#error.*$", r"// removed error", content, flags=re.MULTILINE)
+    content = re.sub(
+        r"static\s+void\s+drawText\s*\(\s*const\s+char\s*\*\s*p\s*,\s*int\s+([a-zA-Z_]+)\s*\)\s*;",
+        r"static void drawText(const char *p, int16_t \1);",
+        content,
+    )
+
+    # Patch 4: Fix C++ strictness for extern followed by static handleDPad / eep*
+    content = re.sub(r"static\s+((?:void|uint8_t|uint16_t|uint32_t)\s+(?:handleDPad|eep[A-Za-z0-9_]+))", r"\1", content)
+
+    # Patch 5: Replace AVR headers with Arduino.h while preserving avr/eeprom.h and EEPROM.h
+    content = re.sub(r"#include\s+<avr/eeprom\.h>", r"#include <avr/eeprom.h>", content)
+    content = re.sub(r"#include\s+<EEPROM\.h>", r"#include <EEPROM.h>", content)
+    content = re.sub(r"#include\s+<avr/[^>]+>", r"#include <Arduino.h>", content)
+
+    # Patch 6: Upgrade Arduboy 1.0 APIs and map arduboy.tunes -> game32_tunes
+    content = re.sub(r"\bEEPROM\.update\b", "EEPROM.write", content)
+    content = re.sub(r'#include\s*[<"]Arduboy\.h[>"]', r"#include <Arduboy2.h>", content)
+    content = re.sub(r"\bArduboy\s+arduboy\s*;", r"Arduboy2 arduboy;", content)
+    content = re.sub(r"\bArduboy\b", r"Arduboy2", content)
+    content = re.sub(r"//\s*#define\s+USE_ARDUBOY2_LIB", r"#define USE_ARDUBOY2_LIB", content)
+    content = re.sub(r"\barduboy\.beginNoLogo\(\)", r"arduboy.boot()", content)
+    content = re.sub(r"\barduboy\.tunes\b", r"game32_tunes", content)
+    content = re.sub(r"\bmin\s*\(", r"_min(", content)
+    content = re.sub(r"\bmax\s*\(", r"_max(", content)
+
+    # Patch 7: Keep buttons polling in tight while-wait loops
+    content = re.sub(
+        r"(while\s*\([^)]*(?:pressed|justPressed)\([^)]*\)[^)]*\)\s*\{)(?!\s*arduboy\.pollButtons\(\);)",
+        r"\1\n    arduboy.pollButtons();\n",
+        content,
+    )
+
+    # Patch 8: Strip trailing PROGMEM qualifiers and flatten local include paths
+    content = re.sub(r"(const\s+unsigned\s+char\s+[a-zA-Z0-9_\[\]]+\s*)PROGMEM\s*=\s*\{", r"\1 = {", content)
+    content = re.sub(r"(const\s+uint8_t\s+[a-zA-Z0-9_\[\]]+\s*)PROGMEM\s*=\s*\{", r"\1 = {", content)
+    content = re.sub(r'#include\s+"(?:[^"]*[/\\])?([^"]+)"', r'#include "\1"', content)
+    content = re.sub(r'IMPORT_BIN_FILE\(\s*["\'](?:[^"\'/\\]*[/\\])?([^"\']+)["\']', r'IMPORT_BIN_FILE("src/\1"', content)
+
+    # Patch 9: Legacy Arduboy 1.0 methods & USB check
+    content = re.sub(r"\barduboy\.start\(\)", "arduboy.begin()", content)
+    content = re.sub(r"\barduboy\.clearDisplay\(\)", "arduboy.clear()", content)
+    content = re.sub(r"\bScreenWidth\b", "WIDTH", content)
+    content = re.sub(r"\bScreenHeight\b", "HEIGHT", content)
+    content = re.sub(r"\bUSBDevice\.configured\(\)", "true", content)
+    content = re.sub(r"\.initAudio\([^)]*\)", ".audio.begin()", content)
+
+    if has_custom_point:
+        content = re.sub(r"\bPoint\b", "GamePoint", content)
+        content = re.sub(r"\bRect\b", "GameRect", content)
+
+    # Patch 10: Rename POSIX-colliding identifiers
+    content = re.sub(r"\bmode_t\b", r"arduboy_mode_t", content)
+    content = re.sub(r"\bpause\b", r"arduboy_pause", content)
+
+    return content
+
+
+def compile_game(game_name: str, game_path: Path, workspace: Path, output_dir: Path) -> bool:
+    print(f"\n{'=' * 50}")
     print(f"[*] Processing: {game_name}")
-    print(f"{'='*50}")
+    print(f"{'=' * 50}")
 
-    for item in SRC_DIR.iterdir():
-        if item.is_file():
-            try:
-                item.unlink()
-            except FileNotFoundError:
-                pass
-        elif item.is_dir():
-            shutil.rmtree(item)
+    create_pio_ini(workspace, game_name)
+    src_dir = workspace / "src"
+    if src_dir.exists():
+        shutil.rmtree(src_dir, ignore_errors=True)
+    src_dir.mkdir(parents=True, exist_ok=True)
 
-    pio_cache = WORKSPACE / ".pio"
-    if pio_cache.exists():
-        shutil.rmtree(pio_cache, ignore_errors=True)
-
-    has_eeprom = False
+    has_custom_point = False
     copied_files = 0
-    
+    files_to_process = []
+
     for file_path in game_path.rglob("*"):
         if file_path.is_file() and file_path.suffix.lower() in SOURCE_EXTENSIONS:
             rel_path = file_path.relative_to(game_path)
-
-            if any(part.startswith('.') for part in rel_path.parts):
+            if any(part.startswith(".") or part == "node_modules" for part in rel_path.parts):
                 continue
-                
-            with open(file_path, 'r', encoding='utf-8', errors='ignore') as f:
-                content = f.read()
-                if bool(re.search(r'^\s*(?:void|int|uint16_t|inline)\s+(initEEPROM|EEPROMWriteInt|EEPROMReadInt)\s*\(', content, re.MULTILINE)):
-                    has_eeprom = True
 
-                # Patch 1: Replace Arduino binary macros (B010) with standard C++14 binary literals (0b010)
-                content = re.sub(r'\bB([01]{2,8})\b', r'0b\1', content)
-                
-                # Patch 2: Strip out fatal 16-bit pointer truncations in pgm_read_* on ESP32
-                old_content = content
-                content = re.sub(r'pgm_read_(word|byte|ptr|dword|float)\s*\(\s*\(uint16_t\)\s*&?', r'pgm_read_\1(&', content)
-                content = re.sub(r'pgm_read_(word|byte|ptr|dword|float)\s*\(\s*\(uint16_t\)\s*', r'pgm_read_\1(', content)
-                if content != old_content:
-                    print(f"[DEBUG] Replaced pgm_read_* cast in {file_path.name}")
+            if any("arduboy" in part.lower() and not part.lower().startswith("myarduboy") for part in rel_path.parts[:-1]):
+                continue
 
-                # Patch 3: Rename POSIX colliding mode_t to arduboy_mode_t
-                content = re.sub(r'\bmode_t\b', r'arduboy_mode_t', content)
+            if file_path.name.lower() in BUNDLED_ARDUBOY_FILES:
+                continue
 
-            dest_file = SRC_DIR / rel_path
-            dest_file.parent.mkdir(parents=True, exist_ok=True)
-            
-            with open(dest_file, 'w', encoding='utf-8') as f:
-                f.write(content)
-            
-            copied_files += 1
+            files_to_process.append(file_path)
+
+    for file_path in files_to_process:
+        if file_path.suffix.lower() in {".ino", ".cpp", ".cc", ".c", ".h", ".hpp"}:
+            content = file_path.read_text(encoding="utf-8", errors="ignore")
+            if re.search(r"\bstruct\s+(Point|Rect)\b", content):
+                has_custom_point = True
+
+    for file_path in files_to_process:
+        dest_file = src_dir / file_path.name
+        if file_path.suffix.lower() not in {".ino", ".cpp", ".cc", ".c", ".h", ".hpp"}:
+            shutil.copy2(file_path, dest_file)
+            continue
+
+        content = file_path.read_text(encoding="utf-8", errors="ignore")
+        patched = patch_source_content(content, has_custom_point=has_custom_point)
+        dest_file.write_text(patched, encoding="utf-8")
+        copied_files += 1
 
     if copied_files == 0:
         print(f"[!] No source files found for {game_name}. Skipping.")
         return False
 
-    create_pio_ini(game_name, has_eeprom=has_eeprom)
-
     try:
         process = subprocess.run(
             ["pio", "run"],
-            cwd=WORKSPACE,
+            cwd=str(workspace),
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
-            text=True
+            text=True,
         )
 
         if process.returncode == 0:
-            compiled_bin = WORKSPACE / ".pio" / "build" / "esp32dev" / "firmware.bin"
+            compiled_bin = workspace / ".pio" / "build" / "esp32dev" / "firmware.bin"
             if compiled_bin.exists():
-                final_bin = OUTPUT_DIR / f"{game_name}.bin"
+                final_bin = output_dir / f"{game_name}.bin"
                 shutil.copy(compiled_bin, final_bin)
                 print(f"[SUCCESS] Compiled and saved: {final_bin.name}")
                 return True
-            else:
-                print(f"[ERROR] Compilation succeeded but firmware.bin is missing.")
-                return False
-        else:
-            print(f"[FAILED] Compilation failed for {game_name}.")
-            print(process.stdout)
+            print("[ERROR] Compilation succeeded but firmware.bin is missing.")
             return False
+
+        print(f"[FAILED] Compilation failed for {game_name}.")
+        print(process.stdout)
+        return False
 
     except FileNotFoundError:
         print("[!] 'pio' command not found. Ensure PlatformIO is in your PATH.")
-        exit(1)
+        sys.exit(1)
 
 
 def main():
+    parser = argparse.ArgumentParser(description="Batch-compile Arduboy games for Game32 ESP32.")
+    parser.add_argument("target_game", nargs="?", default=None, help="Optional single game folder name to compile")
+    parser.add_argument("--games-dir", type=Path, default=Path("projects"), help="Directory of Arduboy game sources")
+    parser.add_argument("--output-dir", type=Path, default=Path("compiled_games"), help="Output directory for .bin files")
+    parser.add_argument("--workspace", type=Path, default=Path("batch_workspace"), help="Temporary PlatformIO build workspace")
+    args = parser.parse_args()
+
     if not GAME32_LIB_DIR.exists():
         print(f"[!] ERROR: Cannot find Game32 library directory at {GAME32_LIB_DIR}")
-        exit(1)
+        sys.exit(1)
     if not GAME32_INCLUDE_DIR.exists():
         print(f"[!] ERROR: Cannot find Game32 include directory at {GAME32_INCLUDE_DIR}")
-        exit(1)
+        sys.exit(1)
 
-    setup_workspace()
-    games = find_game_units(GAMES_DIR)
-    
+    games_dir = args.games_dir.resolve()
+    output_dir = args.output_dir.resolve()
+    workspace = args.workspace.resolve()
+
+    if not games_dir.exists():
+        print(f"[!] ERROR: Games directory not found at {games_dir}")
+        sys.exit(1)
+
+    setup_workspace(workspace, output_dir)
+    games = find_game_units(games_dir)
+
     success_count, fail_count = 0, 0
     for game_name, game_dir in games:
-        if (OUTPUT_DIR / f"{game_name}.bin").exists():
+        if args.target_game and game_name != args.target_game:
+            continue
+        if (output_dir / f"{game_name}.bin").exists():
             print(f"[-] Skipping {game_name}: Already compiled.")
             continue
-        if compile_game(game_name, game_dir):
+        if compile_game(game_name, game_dir, workspace, output_dir):
             success_count += 1
         else:
             fail_count += 1
 
-    print(f"\n{'='*50}")
+    print(f"\n{'=' * 50}")
     print("BATCH COMPILATION COMPLETE")
     print(f"Successfully compiled: {success_count}")
     print(f"Failed to compile:   {fail_count}")
-    print(f"Binaries saved in:   {OUTPUT_DIR.resolve()}")
-    print(f"{'='*50}")
+    print(f"Binaries saved in:   {output_dir}")
+    print(f"{'=' * 50}")
+
 
 if __name__ == "__main__":
     main()

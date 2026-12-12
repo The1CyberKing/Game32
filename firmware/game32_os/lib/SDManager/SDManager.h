@@ -18,7 +18,6 @@ public:
     bool initialize();
 
     // File system access
-    std::vector<std::string> getGamesList();
     std::vector<std::string> getFilesInDirectory(std::string path);
 
 private:

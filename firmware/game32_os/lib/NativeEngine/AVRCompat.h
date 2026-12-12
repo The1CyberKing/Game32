@@ -73,6 +73,30 @@ inline void eeprom_write_block(const void* src, void* dest, size_t n) {
         EEPROM.write(d + i, s[i]);
     EEPROM.commit();
 }
+inline void eeprom_update_byte(uint8_t* addr, uint8_t val) {
+    eeprom_write_byte(addr, val);
+}
+inline void eeprom_update_word(uint16_t* addr, uint16_t val) {
+    eeprom_write_word(addr, val);
+}
+inline void eeprom_update_dword(uint32_t* addr, uint32_t val) {
+    eeprom_write_dword(addr, val);
+}
+inline void eeprom_update_block(const void* src, void* dest, size_t n) {
+    eeprom_write_block(src, dest, n);
+}
+inline float eeprom_read_float(const float* addr) {
+    float val;
+    EEPROM.get((size_t)addr, val);
+    return val;
+}
+inline void eeprom_write_float(float* addr, float val) {
+    EEPROM.put((size_t)addr, val);
+    EEPROM.commit();
+}
+inline void eeprom_update_float(float* addr, float val) {
+    eeprom_write_float(addr, val);
+}
 inline void eeprom_busy_wait() {}
 
 // AVR Power Management & LCD Stubs

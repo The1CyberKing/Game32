@@ -20,8 +20,6 @@ private:
 
     bool m_active{false};
     uint32_t m_beepEndTimeMs{0};
-    uint8_t m_savedVolume{3};
-    bool m_isMuted{false};
 
     int m_cursorIndex{0};
     static constexpr int NUM_ITEMS = 6;

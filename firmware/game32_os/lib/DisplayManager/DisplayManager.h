@@ -18,7 +18,10 @@ public:
     void drawPixel(int16_t x, int16_t y, uint8_t color);
     void drawChar(int16_t x, int16_t y, char c, uint8_t color = 1, uint8_t bg_color = 2);
     void drawString(int16_t x, int16_t y, const char* str, uint8_t color = 1, uint8_t bg_color = 2);
-    void drawText(int16_t x, int16_t y, const char* str, uint8_t color = 1, uint8_t bg_color = 2);
+    inline void drawText(int16_t x, int16_t y, const char* str, uint8_t color = 1,
+                         uint8_t bg_color = 2) {
+        drawString(x, y, str, color, bg_color);
+    }
     void fillRect(int16_t x, int16_t y, int16_t w, int16_t h, uint8_t color);
     void drawLine(int16_t x0, int16_t y0, int16_t x1, int16_t y1, uint8_t color);
 

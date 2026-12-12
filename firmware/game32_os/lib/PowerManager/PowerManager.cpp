@@ -41,7 +41,7 @@ void PowerManager::executeAdaptiveKeepalive() {
             furnace ^= (furnace << 5);
 
             if ((i & 0x1FFF) == 0) {
-                // FIX: Force a context switch to guarantee watchdog feeding
+                // Yield periodically to keep the watchdog fed
                 vTaskDelay(pdMS_TO_TICKS(1));
             }
         }

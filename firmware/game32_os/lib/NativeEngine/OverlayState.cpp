@@ -3,11 +3,10 @@
 #include "esp_partition.h"
 #include "esp_system.h"
 #include "InputManager.h"
-#include "../../NativeEngine/EEPROM.h"
-#include "../../NativeEngine/Arduboy2ESP.h"
+#include "EEPROM.h"
+#include "Arduboy2ESP.h"
 #include "DisplayManager.h"
 #include "AudioEngine.h"
-#include "SDManager.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include <cstdio>
@@ -64,11 +63,6 @@ void OverlayState::onUpdate() {
             uint8_t vol = AudioEngine::getInstance().getVolume();
             AudioEngine::getInstance().playTone(400 + (vol * 30), 0);
             m_beepEndTimeMs = nowMs + 40;
-        } else if (m_cursorIndex == 4) { // Brightness
-            // DisplayManager::getInstance().brightnessDown();
-            // uint8_t brg = DisplayManager::getInstance().getBrightness();
-            // AudioEngine::getInstance().playTone(400 + (brg * 12), 0);
-            m_beepEndTimeMs = nowMs + 40;
         }
         return;
     }
@@ -79,11 +73,6 @@ void OverlayState::onUpdate() {
             AudioEngine::getInstance().volumeUp();
             uint8_t vol = AudioEngine::getInstance().getVolume();
             AudioEngine::getInstance().playTone(400 + (vol * 30), 0);
-            m_beepEndTimeMs = nowMs + 40;
-        } else if (m_cursorIndex == 4) { // Brightness
-            // DisplayManager::getInstance().brightnessUp();
-            // uint8_t brg = DisplayManager::getInstance().getBrightness();
-            // AudioEngine::getInstance().playTone(400 + (brg * 12), 0);
             m_beepEndTimeMs = nowMs + 40;
         }
         return;
@@ -190,7 +179,6 @@ void OverlayState::onDraw() {
             uint8_t vol = AudioEngine::getInstance().getVolume();
             snprintf(itemStr, sizeof(itemStr), "Vol:%3d%%", vol * 5);
         } else if (i == 4) {
-            // uint8_t brg = DisplayManager::getInstance().getBrightness();
             snprintf(itemStr, sizeof(itemStr), "Brg: N/A");
         } else if (i == 5) {
             snprintf(itemStr, sizeof(itemStr), "Quit to Menu");
@@ -213,8 +201,6 @@ void OverlayState::onDraw() {
                 uint8_t vol = AudioEngine::getInstance().getVolume();
                 fill_w = ((int)vol * 54) / 20;
             } else {
-                // uint8_t brg = DisplayManager::getInstance().getBrightness();
-                // fill_w = ((int)brg * 54) / 50;
                 fill_w = 0;
             }
             if (fill_w > 0) {

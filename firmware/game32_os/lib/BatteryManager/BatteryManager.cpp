@@ -35,7 +35,7 @@ void BatteryManager::updateService() {
         int raw_val = 0;
         ESP_ERROR_CHECK(adc_oneshot_read(adc1_handle, ADC_CHANNEL_6, &raw_val));
         m_samples[i] = raw_val;
-        ets_delay_us(250); // FIX: Hardware micro-delay separates sample noise
+        ets_delay_us(250); // Short delay to separate consecutive ADC samples
     }
 
     std::sort(m_samples, m_samples + BATTERY_SAMPLE_COUNT);

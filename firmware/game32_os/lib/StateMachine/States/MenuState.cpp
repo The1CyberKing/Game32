@@ -270,11 +270,6 @@ void MenuState::onDraw() {
     DisplayManager::getInstance().drawLine(0, 7, 127, 7, 1);
 
     // 2. Draw slots
-    int endIndex = m_topVisibleIndex + MAX_VISIBLE_ITEMS;
-    if (endIndex > (int)m_gamesList.size()) {
-        endIndex = (int)m_gamesList.size();
-    }
-
     bool is_blink_on = (esp_timer_get_time() / 400000) % 2 == 0;
 
     for (int i = 0; i < MAX_VISIBLE_ITEMS; i++) {
@@ -289,9 +284,9 @@ void MenuState::onDraw() {
 
             std::string displayName = m_gamesList[list_index];
             if (!m_inRoot) {
-                // Strip .hex or .HEX extension
-                size_t dotPos = displayName.rfind(".hex");
-                if (dotPos == std::string::npos) dotPos = displayName.rfind(".HEX");
+                // Strip .bin or .BIN extension
+                size_t dotPos = displayName.rfind(".bin");
+                if (dotPos == std::string::npos) dotPos = displayName.rfind(".BIN");
                 if (dotPos != std::string::npos) {
                     displayName = displayName.substr(0, dotPos);
                 }

@@ -13,8 +13,7 @@
       "-Ilib/DisplayManager",
       "-Ilib/InputManager",
       "-Ilib/AudioEngine",
-      "-Ilib/PowerManager",
-      "-Ilib/StateMachine/States"
+      "-Ilib/PowerManager"
     ]
   }
 }
