@@ -1,12 +1,36 @@
-# KiCad temporary files and locks
+# OS & Editor clutter
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+
+# ESP-IDF / PlatformIO / CMake build & toolchain artifacts
+.pio/
+build/
+sdkconfig.old
+compile_commands.json
+managed_components/
+
+# Logs, temporary binaries, and batch compiler scratch output
+*.log
+*.hex
+*.bin
+batch_workspace/
+compiled_games/
+projects/
+__pycache__/
+*.pyc
+
+# KiCad temporary files, backups, cache, and local production scratch exports
 *.bak
 *.bck
 *.lck
 _autosave-*
 _autosave/*
 *-backups/
-
-# KiCad GUI settings (user preference files, not project data)
+backups/
+production/
+.history/
 *.kicad_prl
 *.kicad_wks
 fp-info-cache

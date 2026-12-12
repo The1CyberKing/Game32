@@ -1,0 +1,13 @@
+{
+  "folders": [
+    {
+      "name": "Game32",
+      "path": "."
+    },
+    {
+      "name": "Game32 OS Firmware",
+      "path": "firmware/game32_os"
+    }
+  ],
+  "settings": {}
+}
